@@ -1,19 +1,19 @@
 "use client";
 
-import { type McpServerInfo, MCPTransport } from "@tambo-ai/react/mcp";
-import { ChevronDown, X, Trash2 } from "lucide-react";
-import React from "react";
-import { createPortal } from "react-dom";
-import { motion } from "framer-motion";
+import { createMarkdownComponents } from "@/components/tambo/markdown-components";
+import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@radix-ui/react-dropdown-menu";
-import { createMarkdownComponents } from "@/components/tambo/markdown-components";
-import Markdown from "react-markdown";
-import { cn } from "@/lib/utils";
+import { type McpServerInfo, MCPTransport } from "@tambo-ai/react";
+import { motion } from "framer-motion";
+import { ChevronDown, Trash2, X } from "lucide-react";
+import React from "react";
+import { createPortal } from "react-dom";
+import { Streamdown } from "streamdown";
 
 /**
  * Modal component for configuring client-side MCP (Model Context Protocol) servers.
@@ -114,11 +114,11 @@ export const McpConfigModal = ({
   // Helper function to get server display information
   const getServerInfo = (server: McpServerInfo) => {
     if (typeof server === "string") {
-      return { url: server, transport: "SSE (default)", name: null };
+      return { url: server, transport: "HTTP (default)", name: null };
     } else {
       return {
         url: server.url,
-        transport: server.transport ?? "SSE (default)",
+        transport: server.transport ?? "HTTP (default)",
         name: server.name ?? null,
       };
     }
@@ -142,14 +142,13 @@ export const McpConfigModal = ({
 
 After configuring your MCP servers below, integrate them into your application.
 
-#### 1. Import the required components
+#### 1. Import the required hook
 
 \`\`\`tsx
 import { useMcpServers } from "@/components/tambo/mcp-config-modal";
-import { TamboMcpProvider } from "@tambo-ai/react/mcp";
 \`\`\`
 
-#### 2. Load MCP servers and wrap your components:
+#### 2. Load MCP servers and pass to TamboProvider:
 
 \`\`\`tsx
 const mcpServers = useMcpServers();
@@ -162,10 +161,13 @@ function MyApp() {
   const mcpServers = useMcpServers(); // Reactive - updates when servers change
 
   return (
-    <TamboProvider apiKey={apiKey} components={components} tools={tools}>
-      <TamboMcpProvider mcpServers={mcpServers}>
-        {/* Your app components */}
-      </TamboMcpProvider>
+    <TamboProvider
+      apiKey={apiKey}
+      components={components}
+      tools={tools}
+      mcpServers={mcpServers}
+    >
+      {/* Your app components */}
     </TamboProvider>
   );
 }
@@ -219,9 +221,9 @@ function MyApp() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3 }}
               >
-                <Markdown components={createMarkdownComponents()}>
+                <Streamdown components={createMarkdownComponents()}>
                   {instructions}
-                </Markdown>
+                </Streamdown>
               </motion.div>
             )}
           </div>
@@ -229,7 +231,7 @@ function MyApp() {
           <div className="mb-6">
             <p className="text-foreground mb-3 text-sm leading-relaxed">
               Configure{" "}
-              <span className="font-semibold text-primary">client-side</span>{" "}
+              <span className="font-semibold text-foreground">client-side</span>{" "}
               MCP servers to extend the capabilities of your tambo application.
               These servers will be connected{" "}
               <i>
@@ -249,7 +251,7 @@ function MyApp() {
                   className="block text-sm font-semibold text-foreground mb-2"
                 >
                   Server URL
-                  <span className="text-secondary font-normal ml-1">
+                  <span className="text-muted-foreground font-normal ml-1">
                     (must be accessible from the browser)
                   </span>
                 </label>
@@ -271,7 +273,7 @@ function MyApp() {
                   className="block text-sm font-semibold text-foreground mb-2"
                 >
                   Server Name
-                  <span className="text-secondary font-normal ml-1">
+                  <span className="text-muted-foreground font-normal ml-1">
                     (optional)
                   </span>
                 </label>
@@ -362,12 +364,12 @@ function MyApp() {
                         </div>
                         <div className="ml-5 space-y-1">
                           {serverInfo.name && (
-                            <div className="text-sm text-secondary">
+                            <div className="text-sm text-muted-foreground">
                               <span className="font-medium">Name:</span>{" "}
                               {serverInfo.name}
                             </div>
                           )}
-                          <div className="text-sm text-secondary">
+                          <div className="text-sm text-muted-foreground">
                             <span className="font-medium">Transport:</span>{" "}
                             {serverInfo.transport}
                           </div>
@@ -386,10 +388,10 @@ function MyApp() {
             </div>
           ) : (
             <div className="text-center p-8 border-2 border-dashed border-muted rounded-lg">
-              <p className="text-secondary text-sm">
+              <p className="text-muted-foreground text-sm">
                 No MCP servers configured yet
               </p>
-              <p className="text-secondary text-xs mt-1">
+              <p className="text-muted-foreground text-xs mt-1">
                 Add your first server above to get started
               </p>
             </div>
@@ -415,13 +417,13 @@ function MyApp() {
           </div>
 
           <div className="mt-4">
-            <p className="text-sm text-secondary">
+            <p className="text-sm text-muted-foreground">
               <span className="font-semibold text-foreground">Learn more:</span>{" "}
               <a
                 href="https://docs.tambo.co/concepts/model-context-protocol/clientside-mcp-connection"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-secondary hover:text-foreground underline underline-offset-2"
+                className="text-muted-foreground hover:text-foreground underline underline-offset-2"
               >
                 client-side
               </a>{" "}
@@ -430,7 +432,7 @@ function MyApp() {
                 href="https://docs.tambo.co/concepts/model-context-protocol/serverside-mcp-connection"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-secondary hover:text-foreground underline underline-offset-2"
+                className="text-muted-foreground hover:text-foreground underline underline-offset-2"
               >
                 server-side
               </a>{" "}
@@ -469,9 +471,9 @@ export type McpServer = string | { url: string };
  *   // Returns: [{ url: "https://api.example.com" }, "https://api2.example.com"]
  *
  *   return (
- *     <TamboMcpProvider mcpServers={mcpServers}>
+ *     <TamboProvider mcpServers={mcpServers}>
  *       {children}
- *     </TamboMcpProvider>
+ *     </TamboProvider>
  *   );
  * }
  * ```

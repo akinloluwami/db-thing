@@ -1,12 +1,12 @@
 "use client";
 
-import { cn } from "@/lib/utils";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
-  type TamboThread,
-  useTamboThread,
+  type ThreadListResponse,
+  useTambo,
   useTamboThreadList,
 } from "@tambo-ai/react";
+import { cn } from "@/lib/utils";
 import {
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -14,30 +14,29 @@ import {
   Pencil,
   PlusIcon,
   SearchIcon,
-  Sparkles,
 } from "lucide-react";
 import React, { useMemo } from "react";
+
+/** Thread item from the thread list API */
+type ThreadListItem = ThreadListResponse["threads"][number];
 
 /**
  * Context for sharing thread history state and functions
  */
 interface ThreadHistoryContextValue {
-  threads: { items?: TamboThread[] } | null | undefined;
+  threads: ThreadListResponse | null | undefined;
   isLoading: boolean;
   error: Error | null;
   refetch: () => Promise<unknown>;
-  currentThread: TamboThread;
-  switchCurrentThread: (threadId: string) => void;
-  startNewThread: () => void;
+  currentThreadId: string;
+  switchThread: (threadId: string) => void;
+  startNewThread: () => string;
   searchQuery: string;
   setSearchQuery: React.Dispatch<React.SetStateAction<string>>;
   isCollapsed: boolean;
   setIsCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   onThreadChange?: () => void;
-  contextKey?: string;
   position?: "left" | "right";
-  updateThreadName: (newName: string, threadId?: string) => Promise<void>;
-  generateThreadName: (threadId: string) => Promise<TamboThread>;
 }
 
 const ThreadHistoryContext =
@@ -57,7 +56,6 @@ const useThreadHistoryContext = () => {
  * Root component that provides context for thread history
  */
 interface ThreadHistoryProps extends React.HTMLAttributes<HTMLDivElement> {
-  contextKey?: string;
   onThreadChange?: () => void;
   children?: React.ReactNode;
   defaultCollapsed?: boolean;
@@ -68,7 +66,6 @@ const ThreadHistory = React.forwardRef<HTMLDivElement, ThreadHistoryProps>(
   (
     {
       className,
-      contextKey,
       onThreadChange,
       defaultCollapsed = true,
       position = "left",
@@ -81,20 +78,9 @@ const ThreadHistory = React.forwardRef<HTMLDivElement, ThreadHistoryProps>(
     const [isCollapsed, setIsCollapsed] = React.useState(defaultCollapsed);
     const [shouldFocusSearch, setShouldFocusSearch] = React.useState(false);
 
-    const {
-      data: threads,
-      isLoading,
-      error,
-      refetch,
-    } = useTamboThreadList({ contextKey });
+    const { data: threads, isLoading, error, refetch } = useTamboThreadList();
 
-    const {
-      switchCurrentThread,
-      startNewThread,
-      thread: currentThread,
-      updateThreadName,
-      generateThreadName,
-    } = useTamboThread();
+    const { switchThread, startNewThread, currentThreadId } = useTambo();
 
     // Update CSS variable when sidebar collapses/expands
     React.useEffect(() => {
@@ -118,53 +104,48 @@ const ThreadHistory = React.forwardRef<HTMLDivElement, ThreadHistoryProps>(
         isLoading,
         error,
         refetch,
-        currentThread,
-        switchCurrentThread,
+        currentThreadId,
+        switchThread,
         startNewThread,
         searchQuery,
         setSearchQuery,
         isCollapsed,
         setIsCollapsed,
         onThreadChange,
-        contextKey,
         position,
-        updateThreadName,
-        generateThreadName,
       }),
       [
         threads,
         isLoading,
         error,
         refetch,
-        currentThread,
-        switchCurrentThread,
+        currentThreadId,
+        switchThread,
         startNewThread,
         searchQuery,
         isCollapsed,
         onThreadChange,
-        contextKey,
         position,
-        updateThreadName,
-        generateThreadName,
       ],
     );
 
     return (
-      <ThreadHistoryContext.Provider
-        value={contextValue as ThreadHistoryContextValue}
-      >
+      <ThreadHistoryContext.Provider value={contextValue}>
         <div
           ref={ref}
           className={cn(
-            "border-flat bg-container h-screen fixed top-0 transition-all duration-300",
-            position === "left" ? "border-r left-0" : "border-l right-0",
+            "border-flat bg-container h-full transition-all duration-300 flex-none",
+            position === "left" ? "border-r" : "border-l",
             isCollapsed ? "w-12" : "w-64",
             className,
           )}
           {...props}
         >
           <div
-            className={cn("flex flex-col h-full", isCollapsed ? "p-2" : "p-4")}
+            className={cn(
+              "flex flex-col h-full",
+              isCollapsed ? "py-4 px-2" : "p-4",
+            )} // py-4 px-2 is for better alignment when isCollapsed
           >
             {children}
           </div>
@@ -192,20 +173,28 @@ const ThreadHistoryHeader = React.forwardRef<
     <div
       ref={ref}
       className={cn(
-        "flex items-center justify-between mb-4",
-        isCollapsed ? "p-1" : "p-2",
+        "flex items-center mb-4 relative",
+        isCollapsed ? "p-1" : "p-1",
         className,
       )}
       {...props}
     >
-      {!isCollapsed && (
-        <h2 className="text-sm text-muted-foreground">Tambo Conversations</h2>
-      )}
+      <h2
+        className={cn(
+          "text-sm text-muted-foreground whitespace-nowrap ",
+          position === "left" ? "mr-8" : "ml-8",
+          isCollapsed
+            ? "opacity-0 max-w-0 overflow-hidden "
+            : "opacity-100 max-w-none transition-all duration-300 delay-75",
+        )}
+      >
+        Tambo Conversations
+      </h2>
       <button
         onClick={() => setIsCollapsed(!isCollapsed)}
         className={cn(
-          "bg-container transition-colors p-1 hover:bg-backdrop rounded-md cursor-pointer",
-          position === "left" ? "ml-auto" : "",
+          `bg-container p-1 hover:bg-backdrop transition-colors rounded-md cursor-pointer absolute flex items-center justify-center`,
+          position === "left" ? "right-1" : "left-0",
         )}
         aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
       >
@@ -239,7 +228,7 @@ const ThreadHistoryNewButton = React.forwardRef<
       if (e) e.stopPropagation();
 
       try {
-        await startNewThread();
+        startNewThread();
         await refetch();
         onThreadChange?.();
       } catch (error) {
@@ -253,7 +242,7 @@ const ThreadHistoryNewButton = React.forwardRef<
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.altKey && event.shiftKey && event.key === "n") {
         event.preventDefault();
-        handleNewThread();
+        void handleNewThread();
       }
     };
 
@@ -266,14 +255,23 @@ const ThreadHistoryNewButton = React.forwardRef<
       ref={ref}
       onClick={handleNewThread}
       className={cn(
-        "flex items-center gap-2 rounded-md mb-4 hover:bg-backdrop transition-colors cursor-pointer",
-        isCollapsed ? "p-1 justify-center" : "p-2",
+        "flex items-center rounded-md mb-4 hover:bg-backdrop transition-colors cursor-pointer relative",
+        isCollapsed ? "p-1 justify-center" : "p-2 gap-2",
       )}
       title="New thread"
       {...props}
     >
       <PlusIcon className="h-4 w-4 bg-green-600 rounded-full text-white" />
-      {!isCollapsed && <span className="text-sm font-medium">New thread</span>}
+      <span
+        className={cn(
+          "text-sm font-medium whitespace-nowrap absolute left-8 pb-[2px] ",
+          isCollapsed
+            ? "opacity-0 max-w-0 overflow-hidden pointer-events-none"
+            : "opacity-100 transition-all duration-300 delay-100",
+        )}
+      >
+        New thread
+      </span>
     </button>
   );
 });
@@ -300,38 +298,43 @@ const ThreadHistorySearch = React.forwardRef<
   };
 
   return (
-    <div
-      ref={ref}
-      className={cn(
-        "mb-4",
-        isCollapsed ? "flex justify-center" : "relative",
-        className,
-      )}
-      {...props}
-    >
-      {isCollapsed ? (
-        <button
-          onClick={expandOnSearch}
-          className="p-1 hover:bg-backdrop rounded-md cursor-pointer transition-colors"
-          title="Search threads"
-        >
+    <div ref={ref} className={cn("mb-4 relative", className)} {...props}>
+      {/*visible when collapsed */}
+      <button
+        onClick={expandOnSearch}
+        className={cn(
+          "p-1 hover:bg-backdrop rounded-md cursor-pointer absolute left-1/2 -translate-x-1/2",
+          isCollapsed
+            ? "opacity-100 pointer-events-auto transition-all duration-300"
+            : "opacity-0 pointer-events-none",
+        )}
+        title="Search threads"
+      >
+        <SearchIcon className="h-4 w-4 text-gray-400" />
+      </button>
+
+      {/*visible when expanded with delay */}
+
+      <div
+        className={cn(
+          //using this as wrapper
+          isCollapsed
+            ? "opacity-0 pointer-events-none"
+            : "opacity-100 delay-100 transition-all duration-500",
+        )}
+      >
+        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
           <SearchIcon className="h-4 w-4 text-gray-400" />
-        </button>
-      ) : (
-        <>
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <SearchIcon className="h-4 w-4 text-gray-400" />
-          </div>
-          <input
-            ref={searchInputRef}
-            type="text"
-            className="pl-10 pr-4 py-2 w-full text-sm rounded-md bg-container focus:outline-none"
-            placeholder="Search..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </>
-      )}
+        </div>
+        <input
+          ref={searchInputRef}
+          type="text"
+          className="pl-10 pr-4 py-2 w-full text-sm rounded-md bg-container focus:outline-none"
+          placeholder="Search..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+      </div>
     </div>
   );
 });
@@ -350,17 +353,13 @@ const ThreadHistoryList = React.forwardRef<
     error,
     isCollapsed,
     searchQuery,
-    currentThread,
-    switchCurrentThread,
+    currentThreadId,
+    switchThread,
     onThreadChange,
-    updateThreadName,
-    generateThreadName,
-    refetch,
   } = useThreadHistoryContext();
 
-  const [editingThread, setEditingThread] = React.useState<TamboThread | null>(
-    null,
-  );
+  const [editingThread, setEditingThread] =
+    React.useState<ThreadListItem | null>(null);
   const [newName, setNewName] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
 
@@ -403,14 +402,12 @@ const ThreadHistoryList = React.forwardRef<
     // While collapsed we do not need the list, avoid extra work.
     if (isCollapsed) return [];
 
-    if (!threads?.items) return [];
+    if (!threads?.threads) return [];
 
     const query = searchQuery.toLowerCase();
-    return threads.items.filter((thread: TamboThread) => {
-      const nameMatches = thread.name?.toLowerCase().includes(query) ?? false;
+    return threads.threads.filter((thread: ThreadListItem) => {
       const idMatches = thread.id.toLowerCase().includes(query);
-
-      return idMatches ? true : nameMatches;
+      return idMatches;
     });
   }, [isCollapsed, threads, searchQuery]);
 
@@ -418,38 +415,24 @@ const ThreadHistoryList = React.forwardRef<
     if (e) e.stopPropagation();
 
     try {
-      switchCurrentThread(threadId);
+      switchThread(threadId);
       onThreadChange?.();
     } catch (error) {
       console.error("Failed to switch thread:", error);
     }
   };
 
-  const handleRename = (thread: TamboThread) => {
+  const handleRename = (thread: ThreadListItem) => {
     setEditingThread(thread);
-    setNewName(thread.name ?? "");
-  };
-
-  const handleGenerateName = async (thread: TamboThread) => {
-    try {
-      await generateThreadName(thread.id);
-      await refetch();
-    } catch (error) {
-      console.error("Failed to generate name:", error);
-    }
+    setNewName(`Thread ${thread.id.substring(0, 8)}`);
   };
 
   const handleNameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingThread) return;
 
-    try {
-      await updateThreadName(newName, editingThread.id);
-      await refetch();
-      setEditingThread(null);
-    } catch (error) {
-      console.error("Failed to rename thread:", error);
-    }
+    // Thread renaming is not supported in V1 API
+    setEditingThread(null);
   };
 
   // Content to show
@@ -468,7 +451,10 @@ const ThreadHistoryList = React.forwardRef<
     content = (
       <div
         ref={ref}
-        className={cn("text-sm text-destructive p-2", className)}
+        className={cn(
+          `text-sm text-destructive p-2 whitespace-nowrap ${isCollapsed ? "opacity-0 max-w-0 overflow-hidden" : "opacity-100"}`,
+          className,
+        )}
         {...props}
       >
         Error loading threads
@@ -478,7 +464,10 @@ const ThreadHistoryList = React.forwardRef<
     content = (
       <div
         ref={ref}
-        className={cn("text-sm text-muted-foreground p-2", className)}
+        className={cn(
+          `text-sm text-muted-foreground p-2 whitespace-nowrap ${isCollapsed ? "opacity-0 max-w-0 overflow-hidden" : "opacity-100"}`,
+          className,
+        )}
         {...props}
       >
         {searchQuery ? "No matching threads" : "No previous threads"}
@@ -487,13 +476,13 @@ const ThreadHistoryList = React.forwardRef<
   } else {
     content = (
       <div className="space-y-1">
-        {filteredThreads.map((thread: TamboThread) => (
+        {filteredThreads.map((thread: ThreadListItem) => (
           <div
             key={thread.id}
             onClick={async () => await handleSwitchThread(thread.id)}
             className={cn(
               "p-2 rounded-md hover:bg-backdrop cursor-pointer group flex items-center justify-between",
-              currentThread?.id === thread.id ? "bg-muted" : "",
+              currentThreadId === thread.id ? "bg-muted" : "",
               editingThread?.id === thread.id ? "bg-muted" : "",
             )}
           >
@@ -525,7 +514,7 @@ const ThreadHistoryList = React.forwardRef<
               ) : (
                 <>
                   <span className="font-medium line-clamp-1">
-                    {thread.name ?? `Thread ${thread.id.substring(0, 8)}`}
+                    {`Thread ${thread.id.substring(0, 8)}`}
                   </span>
                   <p className="text-xs text-muted-foreground truncate mt-1">
                     {new Date(thread.createdAt).toLocaleString(undefined, {
@@ -538,11 +527,7 @@ const ThreadHistoryList = React.forwardRef<
                 </>
               )}
             </div>
-            <ThreadOptionsDropdown
-              thread={thread}
-              onRename={handleRename}
-              onGenerateName={handleGenerateName}
-            />
+            <ThreadOptionsDropdown thread={thread} onRename={handleRename} />
           </div>
         ))}
       </div>
@@ -573,11 +558,9 @@ ThreadHistoryList.displayName = "ThreadHistory.List";
 const ThreadOptionsDropdown = ({
   thread,
   onRename,
-  onGenerateName,
 }: {
-  thread: TamboThread;
-  onRename: (thread: TamboThread) => void;
-  onGenerateName: (thread: TamboThread) => void;
+  thread: ThreadListItem;
+  onRename: (thread: ThreadListItem) => void;
 }) => {
   return (
     <DropdownMenu.Root>
@@ -604,16 +587,6 @@ const ThreadOptionsDropdown = ({
           >
             <Pencil className="h-3 w-3" />
             Rename
-          </DropdownMenu.Item>
-          <DropdownMenu.Item
-            className="flex items-center gap-2 px-2 py-1.5 text-foreground hover:bg-backdrop rounded-sm cursor-pointer outline-none transition-colors"
-            onClick={(e) => {
-              e.stopPropagation();
-              onGenerateName(thread);
-            }}
-          >
-            <Sparkles className="h-3 w-3" />
-            Generate Name
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
